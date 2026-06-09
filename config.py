@@ -103,6 +103,16 @@ HN_QUERIES = [
 
 LEADS_PER_QUERY = 10
 
+# Default hypotheses (H1-H6) — editable in Settings
+DEFAULT_HYPOTHESES = [
+    {"code": "H1", "title": "Pain 1", "description": "Describe the first pain point you are testing."},
+    {"code": "H2", "title": "Pain 2", "description": "Describe the second pain point you are testing."},
+    {"code": "H3", "title": "Pain 3", "description": "Describe the third pain point you are testing."},
+    {"code": "H4", "title": "Pain 4", "description": "Describe the fourth pain point you are testing."},
+    {"code": "H5", "title": "Pain 5", "description": "Describe the fifth pain point you are testing."},
+    {"code": "H6", "title": "Pain 6", "description": "Describe the sixth pain point you are testing."},
+]
+
 # Score thresholds
 SCORE_EXCELLENT = 80
 SCORE_GOOD = 60

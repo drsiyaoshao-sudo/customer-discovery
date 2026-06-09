@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
-from database import Lead, LeadStatus, UserSettings, create_db, get_session, get_settings, upsert_lead
+from database import Company, Lead, LeadStatus, UserSettings, create_db, get_hypotheses, get_or_create_company, get_session, get_settings, upsert_lead
 from finders.manual import parse_csv
 from scorer import rescore_lead, score_lead_sync
 
@@ -183,9 +183,20 @@ def lead_detail(
     lead = session.get(Lead, lead_id)
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
+    company = session.get(Company, lead.company_id) if lead.company_id else None
+    # Sibling leads from same company
+    siblings = []
+    if lead.company_id:
+        siblings = [
+            lead_to_dict(l) for l in
+            session.exec(select(Lead).where(Lead.company_id == lead.company_id, Lead.id != lead_id)).all()
+        ]
     return templates.TemplateResponse("lead_detail.html", {
         "request": request,
         "lead": lead_to_dict(lead),
+        "company": company,
+        "siblings": siblings,
+        "hypotheses": get_hypotheses(session),
         "statuses": [s.value for s in LeadStatus],
     })
 
@@ -242,30 +253,85 @@ def settings_page(request: Request, saved: bool = False, session: Session = Depe
         "request": request,
         "settings": s,
         "segments_raw": segments_raw,
+        "hypotheses": get_hypotheses(session),
         "saved": saved,
     })
 
 
 @app.post("/api/settings")
-def update_settings(
-    owner_name: str = Form(""),
-    product_description: str = Form(""),
-    target_segments_raw: str = Form(""),
-    icp_definition: str = Form(""),
+async def update_settings(
+    request: Request,
     session: Session = Depends(get_session),
 ):
     import json as _json
+    form = await request.form()
     s = get_settings(session)
-    if owner_name.strip():
-        s.owner_name = owner_name.strip()
-    s.product_description = product_description.strip()
-    s.icp_definition = icp_definition.strip()
-    segs = [line.strip() for line in target_segments_raw.splitlines() if line.strip()]
+
+    owner_name = form.get("owner_name", "").strip()
+    if owner_name:
+        s.owner_name = owner_name
+    s.product_description = form.get("product_description", "").strip()
+    s.icp_definition = form.get("icp_definition", "").strip()
+    segs_raw = form.get("target_segments_raw", "")
+    segs = [line.strip() for line in segs_raw.splitlines() if line.strip()]
     s.target_segments = _json.dumps(segs)
+
+    # Hypotheses: h1_title/h1_desc … h6_title/h6_desc
+    hyps = []
+    for i in range(1, 7):
+        hyps.append({
+            "code": f"H{i}",
+            "title": form.get(f"h{i}_title", f"Pain {i}").strip() or f"Pain {i}",
+            "description": form.get(f"h{i}_desc", "").strip(),
+        })
+    s.hypotheses_config = _json.dumps(hyps)
     s.updated_at = datetime.utcnow()
     session.add(s)
     session.commit()
     return RedirectResponse(url="/settings?saved=true", status_code=303)
+
+
+# ── Company pages ─────────────────────────────────────────────────────────────
+
+@app.get("/company/{company_id}", response_class=HTMLResponse)
+def company_page(request: Request, company_id: int, session: Session = Depends(get_session)):
+    company = session.get(Company, company_id)
+    if not company:
+        raise HTTPException(status_code=404, detail="Company not found")
+    leads = session.exec(select(Lead).where(Lead.company_id == company_id)).all()
+    leads_sorted = sorted(leads, key=lambda l: (l.icp_score or -1), reverse=True)
+    return templates.TemplateResponse("company.html", {
+        "request": request,
+        "company": company,
+        "leads": [lead_to_dict(l) for l in leads_sorted],
+        "statuses": [s.value for s in LeadStatus],
+    })
+
+
+@app.post("/api/companies/{company_id}/update")
+def update_company(
+    company_id: int,
+    website: Optional[str] = Form(None),
+    size: Optional[str] = Form(None),
+    vertical: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
+    tech_stack: Optional[str] = Form(None),
+    notes: Optional[str] = Form(None),
+    session: Session = Depends(get_session),
+):
+    company = session.get(Company, company_id)
+    if not company:
+        raise HTTPException(status_code=404, detail="Company not found")
+    if website is not None:   company.website = website.strip() or None
+    if size is not None:      company.size = size or None
+    if vertical is not None:  company.vertical = vertical or None
+    if description is not None: company.description = description.strip() or None
+    if tech_stack is not None:  company.tech_stack = tech_stack.strip() or None
+    if notes is not None:       company.notes = notes.strip() or None
+    company.updated_at = datetime.utcnow()
+    session.add(company)
+    session.commit()
+    return RedirectResponse(url=f"/company/{company_id}?saved=true", status_code=303)
 
 
 # ── API: Lead management ──────────────────────────────────────────────────────

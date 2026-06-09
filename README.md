@@ -1,6 +1,6 @@
 # Customer Discovery Pipeline
 
-FastAPI CRM for hardware deep-tech customer discovery. ICP scoring, bias debiasing, call recording transcription, and lead auto-discovery via SerpAPI.
+A lightweight CRM for running structured customer discovery. Add leads manually or auto-discover via SerpAPI, score them against your ICP with Claude (or a keyword fallback), track calls, and apply bias debiasing to interview results.
 
 **URL:** http://localhost:8003  
 **Stack:** FastAPI · SQLite · SQLModel · Tailwind · Alpine.js
@@ -12,7 +12,7 @@ FastAPI CRM for hardware deep-tech customer discovery. ICP scoring, bias debiasi
 ```bash
 cd ~/customer-discovery
 
-# Install dependencies
+# Install Python dependencies
 ~/opt/anaconda3/bin/pip install -r requirements.txt
 
 # System dep for audio transcription (m4a/mp3 support)
@@ -22,15 +22,15 @@ brew install ffmpeg
 ~/opt/anaconda3/bin/python -c "import whisper; whisper.load_model('base')"
 
 # Configure keys
-cp .env .env.local   # then edit .env
+cp .env.example .env   # then fill in values
 ```
 
 **.env keys:**
 
 | Key | Purpose |
 |-----|---------|
-| `ANTHROPIC_API_KEY` | Claude ICP scoring (falls back to keyword scorer if empty) |
-| `SERPAPI_KEY` | LinkedIn lead auto-discovery via SerpAPI |
+| `ANTHROPIC_API_KEY` | Claude ICP scoring — falls back to keyword scorer if empty |
+| `SERPAPI_KEY` | LinkedIn lead auto-discovery — optional, leave empty to use manual-only |
 
 ## Run
 
@@ -43,73 +43,79 @@ cd ~/customer-discovery
 
 ## Features
 
-### Lead Pool
-- **Manual add** (`/add`) — paste a LinkedIn profile, get ICP-scored instantly
+### ICP Settings (`/settings`)
+Configure everything before you start:
+- **Your name** and **product description** — Claude uses these as scoring context
+- **ICP definition** — describe your ideal customer: company profile, buyer persona, pain signals, anti-ICP
+- **Target segments** — one per line, used as LinkedIn search queries
+- **Hypotheses (H1–H6)** — define the pain hypotheses you are testing. Short title + one-line description. These labels appear on every lead's scorecard and discovery questions.
+
+### Lead Pool (`/`)
+- **Manual add** (`/add`) — paste a profile, get ICP-scored instantly
 - **Bulk CSV import** — `name, company, url` required; `role, location, vertical, description` optional
-- **Find Leads** (sidebar button) — auto-searches LinkedIn via SerpAPI + HN, deduplicates, scores new leads
+- **Find Leads** (sidebar button) — searches LinkedIn via SerpAPI + HN Algolia, deduplicates, scores new leads in the background
 - Filter by status, source, min score; sort by score / date / company
 
 ### ICP Scoring
-- Claude (`claude-opus-4-6`) scores each lead 0–100 with headline, fit reasons, concerns, and 5 discovery questions (one per H1–H5)
-- Falls back to keyword scorer if `ANTHROPIC_API_KEY` is empty
-- Rescore any lead individually from its detail page
+Claude scores each lead 0–100 with a headline, fit reasons, concerns, and 5 discovery questions mapped to your H1–H5 hypotheses. Falls back to a deterministic keyword scorer when `ANTHROPIC_API_KEY` is empty. Rescore any lead from its detail page.
+
+### Company Profiles (`/company/{id}`)
+Each company gets a dedicated profile page (auto-created when leads are added). Track:
+- Website, size, vertical
+- What the company does
+- Tech stack / relevant tooling
+- Research notes (funding stage, context from calls)
+- All leads from that company in one view
+
+A company profile card appears on every lead detail page, with links to sibling leads from the same company.
 
 ### Bias Debiasing
-On each lead detail page, set two bias correction factors after a call:
+After a call, set two correction factors on the lead detail page:
 
 | Factor | 1 | 2 | 3 | Discount |
 |--------|---|---|---|---------|
-| **Closeness** | Cold stranger | Warm referral | Colleague/friend | 0% / 8% / 18% |
-| **Enthusiasm** | Skeptical | Neutral | Bullish/excited | 0% / 5% / 12% |
+| **Closeness** | Cold stranger | Warm referral | Colleague / friend | 0% / 8% / 18% |
+| **Enthusiasm** | Skeptical | Neutral | Bullish / excited | 0% / 5% / 12% |
 
-The **debiased score** = raw ICP score × (1 − combined discount, max 30%). Both scores show on the dashboard.
+**Debiased score** = raw ICP score × (1 − combined discount, max 30%). Both scores show on the dashboard.
 
-> If total discount ≥ 20%, treat "confirmed" hypothesis verdicts as "partial" until a cold second interviewee echoes the same signal.
+> If total discount ≥ 20%, treat "confirmed" verdicts as "partial" until a second cold interviewee echoes the same signal.
 
 ### Call Recording Analysis
 Upload a `.m4a`, `.mp3`, `.wav`, or `.flac` recording on any lead detail page:
 
-1. **Whisper** (`base` model) transcribes locally — no data leaves your machine
-2. **VADER** analyzes text sentiment → enthusiasm signal
-3. **librosa** extracts pitch variance + speaking rate → acoustic signal
-4. Combined signal auto-sets `interviewer_enthusiasm` (1/2/3) in the bias section
+1. **Whisper** transcribes locally — audio never leaves your machine
+2. **VADER** analyzes text sentiment
+3. **librosa** extracts pitch variance + speaking rate
+4. Combined signal auto-suggests `interviewer_enthusiasm` (1/2/3) in the bias section
 
-**Note on non-English recordings:** VADER is calibrated for English. For French/other-language calls, the acoustic signal (pitch std) is the reliable channel; VADER compound will skew negative. The combined average still produces a reasonable result.
+Analysis runs async with a live spinner. The transcript is saved to call notes if the field is empty.
 
-Analysis runs async — a spinner shows while Whisper processes; results appear without a page reload.
+> **Non-English recordings:** VADER is calibrated for English. For other languages the acoustic signal (pitch variance) carries the weight — the combined result is still reasonable.
+
+### Hypothesis Scorecard
+Per-lead H1–H6 verdicts filled after discovery calls:
+- **Confirmed** — interviewee directly validated the pain
+- **Partial** — mentioned but not strong/clear
+- **Not heard** — didn't come up
+
+Labels and descriptions for each hypothesis are editable in ICP Settings.
 
 ### Pipeline Board (`/pipeline`)
-Kanban-style view across: Contacted → Call Scheduled → Call Done → Qualified → Pilot
-
-### Hypothesis Tracking
-Per-lead H1–H6 verdicts (`confirmed / partial / not_heard`) filled after discovery calls:
-
-| # | Hypothesis |
-|---|-----------|
-| H1 | Late spec changes cause HW rework / board respins |
-| H2 | >1 day/week per engineer on HW-SW coordination overhead |
-| H3 | ≥1 post-deploy respin traceable to sim/spec gap |
-| H4 | Trade-off decisions undocumented (patent/compliance risk) |
-| H5 | Team uses Git/Monday/Excel/Slack as PLM workarounds |
-| H6 | AI tools tried but blocked by IP leakage / hallucination / cost |
-
-### ICP Settings (`/settings`)
-Update product description, ICP definition, and target segments. Claude uses these on every new scoring run.
+Kanban view: Contacted → Call Scheduled → Call Done → Qualified → Pilot. Overdue follow-ups are highlighted.
 
 ---
 
 ## Auto-discovery Cron
 
 ```bash
-# Score-only (no SerpAPI calls)
+# Score-only (no SerpAPI calls, uses DAILY_CLAUDE_CAP from config)
 ~/opt/anaconda3/bin/python cron_runner.py --score-only
 
-# Full run (SerpAPI + HN + score)
+# Full run: find new leads + score unscored
 ~/opt/anaconda3/bin/python cron_runner.py
-```
 
-Set up system cron 3×/day:
-```bash
+# Set up system cron (runs 3× daily)
 bash setup_cron.sh
 ```
 
@@ -118,26 +124,32 @@ bash setup_cron.sh
 ## File Structure
 
 ```
-main.py              FastAPI app — all routes and endpoints
-database.py          SQLModel Lead + UserSettings models, migrations
-config.py            Default ICP/product text, search queries
-icp_profile.py       Runtime ICP loader (reads DB settings, falls back to config)
-scorer.py            Claude + fallback keyword ICP scorer
-scorer_fallback.py   Deterministic keyword scorer (no API key needed)
+main.py              FastAPI app — routes, endpoints, state
+database.py          Models: Lead, Company, UserSettings; migrations
+config.py            Default ICP text, search queries, hypotheses
+icp_profile.py       Runtime ICP loader (reads DB, falls back to config)
+scorer.py            Claude + keyword ICP scorer
+scorer_fallback.py   Deterministic keyword scorer (no API needed)
 audio_analyzer.py    Whisper + VADER + librosa recording analysis
 cron_runner.py       Standalone find+score cron script
 finders/
   serpapi_linkedin.py   LinkedIn via SerpAPI
-  hn.py                 Hacker News via Algolia API (free)
+  hn.py                 Hacker News via Algolia API (free, no key)
   manual.py             CSV parser
-templates/           Jinja2 + Tailwind + Alpine.js templates
+templates/
+  dashboard.html     Lead pool with filters
+  lead_detail.html   Full lead view — scoring, bias, recording, scorecard
+  company.html       Company profile + all leads from that company
+  pipeline.html      Kanban pipeline board
+  settings.html      ICP + hypothesis configuration
+  add_lead.html      Manual add + bulk CSV import
 ```
 
 ---
 
-## Known Constraints
+## Notes
 
-- **Python env:** use `~/opt/anaconda3/bin/python` — system Python 3.14 lacks the required packages
-- **setuptools:** must be ≤68.x — setuptools 82+ breaks `pkg_resources` (needed by numba/whisper) on this env
-- **SerpAPI quota:** free tier = 100 searches/month. 7 queries × 3×/day = 63/day; use the dashboard "Find Leads" button sparingly or upgrade
-- **Whisper base model:** ~150 MB, downloads to `~/.cache/whisper` on first use; 10 min recording ≈ 2–3 min transcription on CPU
+- **Python env:** use `~/opt/anaconda3/bin/python` — system Python may lack required packages
+- **setuptools:** pin to ≤68.x if you see `pkg_resources` errors (setuptools 82+ breaks numba on some envs)
+- **SerpAPI quota:** free tier = 100 searches/month; use the "Find Leads" button selectively
+- **Whisper base model:** ~150 MB, downloads to `~/.cache/whisper` on first use; a 10-min recording takes ~2–3 min on CPU
