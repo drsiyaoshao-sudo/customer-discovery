@@ -1,0 +1,10 @@
+.env
+leads.db
+*.db
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+cron.log
+*.log

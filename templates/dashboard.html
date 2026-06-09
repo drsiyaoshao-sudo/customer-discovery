@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}Lead Pool — Customer Discovery{% endblock %}
+
+{% block content %}
+<div class="p-6 max-w-7xl mx-auto">
+
+  <!-- Header -->
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-white">Lead Pool</h1>
+    <p class="text-gray-400 text-sm mt-1">All discovered leads · scored by Claude against your ICP</p>
+  </div>
+
+  <!-- Stats -->
+  <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 mb-6">
+    {% set stat_items = [
+      ("In DB", stats.total, "text-gray-300", "bg-gray-800"),
+      ("Ever Found", stats.total_ever, "text-gray-500", "bg-gray-900"),
+      ("New", stats.new, "text-blue-300", "bg-blue-900/40"),
+      ("Contacted", stats.contacted, "text-indigo-300", "bg-indigo-900/40"),
+      ("In Pipeline", stats.in_pipeline, "text-yellow-300", "bg-yellow-900/40"),
+      ("Score 80+", stats.excellent, "text-green-300", "bg-green-900/40"),
+      ("Score 60+", stats.good, "text-yellow-300", "bg-yellow-900/40"),
+      ("Unscored", stats.unscored, "text-gray-400", "bg-gray-800"),
+    ] %}
+    {% for label, val, text_cls, bg_cls in stat_items %}
+    <div class="rounded-xl {{ bg_cls }} px-4 py-3 text-center">
+      <div class="text-2xl font-bold {{ text_cls }}">{{ val }}</div>
+      <div class="text-xs text-gray-500 mt-0.5">{{ label }}</div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- Filters -->
+  <form method="get" action="/" class="flex flex-wrap gap-2 mb-6">
+    <select name="status" onchange="this.form.submit()"
+      class="bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg px-3 py-1.5">
+      <option value="">All statuses</option>
+      {% for s in statuses %}
+      <option value="{{ s }}" {% if filters.status == s %}selected{% endif %}>{{ s | replace('_', ' ') | capitalize }}</option>
+      {% endfor %}
+    </select>
+
+    <select name="source" onchange="this.form.submit()"
+      class="bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg px-3 py-1.5">
+      <option value="">All sources</option>
+      {% for src in sources %}
+      <option value="{{ src }}" {% if filters.source == src %}selected{% endif %}>{{ src }}</option>
+      {% endfor %}
+    </select>
+
+    <select name="min_score" onchange="this.form.submit()"
+      class="bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg px-3 py-1.5">
+      <option value="0"  {% if filters.min_score == 0  %}selected{% endif %}>Any score</option>
+      <option value="40" {% if filters.min_score == 40 %}selected{% endif %}>40+ moderate</option>
+      <option value="60" {% if filters.min_score == 60 %}selected{% endif %}>60+ good</option>
+      <option value="80" {% if filters.min_score == 80 %}selected{% endif %}>80+ excellent</option>
+    </select>
+
+    <select name="sort" onchange="this.form.submit()"
+      class="bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg px-3 py-1.5">
+      <option value="score"   {% if filters.sort == 'score'   %}selected{% endif %}>Sort: Score</option>
+      <option value="date"    {% if filters.sort == 'date'    %}selected{% endif %}>Sort: Date</option>
+      <option value="company" {% if filters.sort == 'company' %}selected{% endif %}>Sort: Company</option>
+    </select>
+
+    {% if filters.status or filters.source or filters.min_score %}
+    <a href="/" class="px-3 py-1.5 text-sm text-gray-400 hover:text-gray-200 border border-gray-700 rounded-lg">
+      Clear filters
+    </a>
+    {% endif %}
+  </form>
+
+  <!-- CSV Import -->
+  <div class="mb-6" x-data="{ open: false, result: null }">
+    <button @click="open = !open"
+      class="text-xs text-violet-400 hover:text-violet-300 flex items-center gap-1">
+      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+      </svg>
+      Import leads from CSV
+    </button>
+    <div x-show="open" x-cloak class="mt-3 bg-gray-900 border border-gray-700 rounded-xl p-4">
+      <p class="text-xs text-gray-400 mb-2">Required columns: <code class="text-violet-300">name, company, url</code> · Optional: role, location, source, company_size, industry, pain_hypothesis</p>
+      <form @submit.prevent="
+        fetch('/api/leads/import-csv', {
+          method: 'POST',
+          body: new URLSearchParams({ csv_text: $refs.csv.value })
+        }).then(r => r.json()).then(d => { result = d; $refs.csv.value = ''; open = false; window.location.reload(); })
+      ">
+        <textarea x-ref="csv" rows="5" placeholder="name,company,url,role&#10;Jane Smith,Acme Legal,https://linkedin.com/in/jsmith,General Counsel"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 font-mono mb-2"></textarea>
+        <button type="submit"
+          class="px-4 py-1.5 bg-violet-600 hover:bg-violet-500 rounded-lg text-sm font-medium">
+          Import
+        </button>
+      </form>
+      <p x-show="result" class="text-xs text-green-400 mt-2">
+        Imported <span x-text="result?.imported"></span> of <span x-text="result?.total_parsed"></span> leads
+      </p>
+    </div>
+  </div>
+
+  <!-- Lead grid -->
+  {% if not leads %}
+  <div class="flex flex-col items-center justify-center py-20 text-gray-500">
+    <svg class="w-12 h-12 mb-4 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+        d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+    </svg>
+    <p class="text-lg font-medium">No leads yet</p>
+    <p class="text-sm mt-1">Click <span class="text-violet-400">Find Leads</span> in the sidebar or import a CSV above.</p>
+  </div>
+  {% else %}
+  <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+    {% for lead in leads %}
+    {% set color = score_color(lead.icp_score) %}
+    <a href="/lead/{{ lead.id }}"
+      class="group block bg-gray-900 border border-gray-800 rounded-xl p-4 hover:border-violet-700 hover:shadow-lg hover:shadow-violet-900/20 transition-all">
+
+      <div class="flex items-center justify-between mb-3">
+        <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2 py-1 rounded-full text-white score-{{ color }}">
+          {% if lead.icp_score is not none %}{{ lead.icp_score }}/100{% else %}—{% endif %}
+        </span>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs px-2 py-0.5 rounded-full text-white badge-{{ lead.source }}">{{ lead.source }}</span>
+          <span class="text-xs px-2 py-0.5 rounded-full status-{{ lead.status }}">
+            {{ lead.status | replace('_', ' ') }}
+          </span>
+        </div>
+      </div>
+
+      <h2 class="font-semibold text-white text-sm leading-snug group-hover:text-violet-300 transition-colors">
+        {{ lead.name }}
+      </h2>
+      <p class="text-gray-400 text-xs mt-0.5">{{ lead.company }}</p>
+      {% if lead.role %}
+      <p class="text-gray-500 text-xs mt-0.5">{{ lead.role }}</p>
+      {% endif %}
+
+      {% if lead.fit_headline %}
+      <p class="text-gray-400 text-xs mt-2 italic line-clamp-2">{{ lead.fit_headline }}</p>
+      {% endif %}
+
+      {% if lead.discovery_questions %}
+      <div class="mt-3 space-y-1">
+        <p class="text-xs text-violet-400 font-medium">Top discovery Q:</p>
+        <p class="text-gray-400 text-xs line-clamp-1">{{ lead.discovery_questions[0] }}</p>
+      </div>
+      {% endif %}
+
+      {% if lead.follow_up_date %}
+      {% set today = now().date() if now is defined else none %}
+      <p class="text-xs mt-2 {% if lead.follow_up_date <= today | string %}text-red-400{% else %}text-gray-500{% endif %}">
+        Follow-up: {{ lead.follow_up_date }}
+      </p>
+      {% endif %}
+
+      <p class="text-gray-600 text-xs mt-2">
+        Found {{ lead.found_at[:10] if lead.found_at else '—' }}
+      </p>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

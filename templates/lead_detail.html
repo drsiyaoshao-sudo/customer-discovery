@@ -1,0 +1,613 @@
+{% extends "base.html" %}
+{% block title %}{{ lead.name }} — Customer Discovery{% endblock %}
+
+{% block content %}
+<div class="p-6 max-w-5xl mx-auto">
+
+  <a href="/" class="inline-flex items-center gap-1 text-gray-500 hover:text-gray-300 text-sm mb-6">
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+    </svg>
+    Lead Pool
+  </a>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+    <!-- LEFT: ICP Score + fit analysis -->
+    <div class="lg:col-span-1 space-y-4">
+
+      {% set color = score_color(lead.icp_score) %}
+      {% set d_color = score_color(lead.debiased_score) %}
+      {% set has_bias = lead.interviewer_closeness or lead.interviewer_enthusiasm %}
+      {% set bias_delta = (lead.icp_score or 0) - (lead.debiased_score or lead.icp_score or 0) %}
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs text-gray-500 uppercase tracking-wider">ICP Score</span>
+          <span class="text-xs px-2 py-0.5 rounded-full text-white badge-{{ lead.source }}">{{ lead.source }}</span>
+        </div>
+
+        {% if has_bias and lead.debiased_score is not none and bias_delta > 0 %}
+        <!-- Show raw + debiased side by side -->
+        <div class="flex gap-2 mb-2">
+          <div class="flex-1 bg-gray-800/60 rounded-lg flex flex-col items-center py-3">
+            <span class="text-xs text-gray-500 mb-1">Raw</span>
+            <span class="text-3xl font-black text-gray-400 line-through">{{ lead.icp_score }}</span>
+          </div>
+          <div class="flex-1 score-{{ d_color }} rounded-lg flex flex-col items-center py-3">
+            <span class="text-xs text-white/70 mb-1">Debiased</span>
+            <span class="text-3xl font-black text-white">{{ lead.debiased_score }}</span>
+          </div>
+        </div>
+        <p class="text-xs text-orange-400 text-center mb-1">−{{ bias_delta }} pts bias correction applied</p>
+        {% else %}
+        <div class="score-{{ color }} rounded-xl flex items-center justify-center h-20">
+          <span class="text-5xl font-black text-white">
+            {% if lead.icp_score is not none %}{{ lead.icp_score }}{% else %}—{% endif %}
+          </span>
+        </div>
+        {% endif %}
+
+        {% if lead.fit_headline %}
+        <p class="text-gray-300 text-sm mt-3 text-center italic">{{ lead.fit_headline }}</p>
+        {% endif %}
+        {% if lead.scored_at %}
+        <p class="text-gray-600 text-xs mt-2 text-center">Scored {{ lead.scored_at[:10] }}</p>
+        {% endif %}
+        <form action="/api/leads/{{ lead.id }}/rescore" method="post" class="mt-3">
+          <button class="w-full px-3 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-xs text-gray-300">
+            Re-score with Claude
+          </button>
+        </form>
+      </div>
+
+      {% if lead.fit_reasons %}
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-4">
+        <h3 class="text-xs font-semibold text-green-400 uppercase tracking-wider mb-2">Why they fit</h3>
+        <ul class="space-y-1.5">
+          {% for r in lead.fit_reasons %}
+          <li class="flex items-start gap-1.5 text-sm text-gray-300">
+            <span class="text-green-500 mt-0.5 flex-shrink-0">✓</span>{{ r }}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if lead.concerns %}
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-4">
+        <h3 class="text-xs font-semibold text-yellow-400 uppercase tracking-wider mb-2">Concerns</h3>
+        <ul class="space-y-1.5">
+          {% for c in lead.concerns %}
+          <li class="flex items-start gap-1.5 text-sm text-gray-300">
+            <span class="text-yellow-500 mt-0.5 flex-shrink-0">!</span>{{ c }}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      <!-- Discovery questions — H1-H5 mapped -->
+      {% if lead.discovery_questions %}
+      <div class="bg-violet-900/30 border border-violet-800/50 rounded-xl p-4">
+        <h3 class="text-xs font-semibold text-violet-300 uppercase tracking-wider mb-3">Discovery Questions</h3>
+        {% set hyp_labels = ["H1 Spec change", "H2 Comms burden", "H3 Dev-to-real", "H4 Documentation", "H5 PLM workarounds"] %}
+        {% set hyp_colors = ["text-green-400", "text-blue-400", "text-amber-400", "text-purple-400", "text-teal-400"] %}
+        <ol class="space-y-3">
+          {% for q in lead.discovery_questions %}
+          <li class="text-sm text-gray-200 leading-snug">
+            {% if loop.index0 < hyp_labels | length %}
+            <span class="text-xs font-mono {{ hyp_colors[loop.index0] }} block mb-0.5">{{ hyp_labels[loop.index0] }}</span>
+            {% endif %}
+            {{ q }}
+          </li>
+          {% endfor %}
+        </ol>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- RIGHT: lead info + full form -->
+    <div class="lg:col-span-2 space-y-4">
+
+      <!-- Identity -->
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+        <div class="flex items-start justify-between">
+          <div>
+            <h1 class="text-xl font-bold text-white">{{ lead.name }}</h1>
+            <p class="text-gray-300 mt-0.5">{{ lead.company }}</p>
+            {% if lead.role %}<p class="text-gray-400 text-sm mt-0.5">{{ lead.role }}</p>{% endif %}
+            {% if lead.location %}<p class="text-gray-500 text-sm mt-0.5">{{ lead.location }}</p>{% endif %}
+          </div>
+          <span class="text-xs px-2 py-1 rounded-full status-{{ lead.status }}">
+            {{ lead.status | replace('_', ' ') | capitalize }}
+          </span>
+        </div>
+
+        <div class="mt-4 flex flex-wrap gap-2 text-xs text-gray-400">
+          {% if lead.vertical %}
+          <span class="px-2 py-1 bg-gray-800 rounded">{{ lead.vertical }}</span>
+          {% endif %}
+          {% if lead.company_size %}
+          <span class="px-2 py-1 bg-gray-800 rounded">{{ lead.company_size }} employees</span>
+          {% endif %}
+          {% if lead.respondent_type %}
+          <span class="px-2 py-1 bg-indigo-900/60 text-indigo-300 rounded">
+            {% if lead.respondent_type == 'hw' %}Hardware / Embedded
+            {% elif lead.respondent_type == 'sw' %}Robotics / Physical AI
+            {% else %}Manager / CTO{% endif %}
+          </span>
+          {% endif %}
+          {% if lead.interview_num %}
+          <span class="px-2 py-1 bg-gray-800 rounded font-mono">Interview #{{ lead.interview_num }}</span>
+          {% endif %}
+          <a href="{{ lead.url }}" target="_blank"
+            class="px-2 py-1 bg-gray-800 rounded text-violet-400 hover:text-violet-300">
+            View profile →
+          </a>
+        </div>
+
+        {% if lead.pain_hypothesis %}
+        <div class="mt-4 bg-amber-900/20 border border-amber-800/40 rounded-lg p-3">
+          <p class="text-xs text-amber-400 font-medium mb-1">Pain hypothesis</p>
+          <p class="text-sm text-gray-300">{{ lead.pain_hypothesis }}</p>
+        </div>
+        {% endif %}
+
+        {% if lead.description %}
+        <details class="mt-4">
+          <summary class="text-xs text-gray-500 cursor-pointer hover:text-gray-300">Show raw context</summary>
+          <p class="mt-2 text-xs text-gray-500 leading-relaxed whitespace-pre-wrap">{{ lead.description[:1500] }}</p>
+        </details>
+        {% endif %}
+      </div>
+
+      <!-- H1-H6 Hypothesis Scorecard (filled after call) -->
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+        <h2 class="text-sm font-semibold text-gray-200 mb-1">Hypothesis Scorecard</h2>
+        <p class="text-xs text-gray-500 mb-4">Fill after the discovery call. Saves automatically with the pipeline form below.</p>
+
+        {% set hyp_rows = [
+          ("h1_verdict", "H1", "Spec change cost", "text-green-400", "Late spec changes cause HW rework or board respins"),
+          ("h2_verdict", "H2", "Comms burden", "text-blue-400", "Inter-team coordination > 1 day/week per engineer"),
+          ("h3_verdict", "H3", "Dev-to-real gap", "text-amber-400", "≥1 post-deploy respin traceable to sim / spec gap"),
+          ("h4_verdict", "H4", "Documentation", "text-purple-400", "Trade-off decisions undocumented — patent / reg risk"),
+          ("h5_verdict", "H5", "PLM workarounds", "text-teal-400", "Team uses Git / Monday / Excel / Slack as PLM"),
+          ("h6_verdict", "H6", "AI blockers", "text-red-400", "AI tools tried but blocked by IP leakage / hallucination"),
+        ] %}
+
+        <div id="scorecard" class="space-y-2">
+          {% for field, tag, label, color, desc in hyp_rows %}
+          {% set current = lead[field] if lead[field] is defined else none %}
+          {% set current = lead.get(field, none) if lead.get is defined else none %}
+          <div class="flex items-center gap-3 p-3 bg-gray-800/50 rounded-lg">
+            <span class="font-mono text-xs {{ color }} w-6 flex-shrink-0">{{ tag }}</span>
+            <div class="flex-1 min-w-0">
+              <p class="text-xs font-medium text-gray-200">{{ label }}</p>
+              <p class="text-xs text-gray-500 truncate">{{ desc }}</p>
+            </div>
+            <div class="flex gap-1.5 flex-shrink-0">
+              {% for verdict, v_label, v_color in [
+                ("confirmed", "✓ confirmed", "bg-green-900/60 border-green-700 text-green-300"),
+                ("partial",   "~ partial",   "bg-amber-900/60  border-amber-700  text-amber-300"),
+                ("not_heard", "✕ not heard", "bg-gray-700      border-gray-600   text-gray-400"),
+              ] %}
+              <button type="button"
+                data-field="{{ field }}"
+                data-value="{{ verdict }}"
+                onclick="setVerdict(this)"
+                class="verdict-btn text-xs px-2 py-1 rounded border transition-all
+                  {% if lead[field] == verdict %}{{ v_color }}{% else %}bg-gray-900 border-gray-700 text-gray-500 hover:border-gray-500{% endif %}">
+                {{ v_label }}
+              </button>
+              {% endfor %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+
+        <!-- Pain severity -->
+        <div class="mt-4">
+          <p class="text-xs text-gray-400 mb-2">Overall pain severity</p>
+          <div class="flex gap-2">
+            {% for sev, sev_label, sev_color in [
+              (1, "1 — Annoying", "bg-blue-900/40 border-blue-700 text-blue-300"),
+              (2, "2 — Recurring cost", "bg-amber-900/40 border-amber-700 text-amber-300"),
+              (3, "3 — Blocking / urgent", "bg-red-900/40 border-red-700 text-red-300"),
+            ] %}
+            <button type="button"
+              data-field="pain_severity"
+              data-value="{{ sev }}"
+              onclick="setSeverity(this)"
+              class="sev-btn flex-1 py-2 text-xs rounded border transition-all
+                {% if lead.pain_severity == sev %}{{ sev_color }}{% else %}bg-gray-900 border-gray-700 text-gray-500 hover:border-gray-500{% endif %}">
+              {{ sev_label }}
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <!-- Bias Correction -->
+      <div class="bg-orange-950/30 border border-orange-900/40 rounded-xl p-5">
+        <div class="flex items-center gap-2 mb-1">
+          <svg class="w-4 h-4 text-orange-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+          </svg>
+          <h2 class="text-sm font-semibold text-orange-300">Bias Correction</h2>
+        </div>
+        <p class="text-xs text-gray-500 mb-4">Warm relationships inflate agreement (social desirability). Your excitement causes over-interpretation. Set these to discount the score and verdicts accordingly.</p>
+
+        <form action="/api/leads/{{ lead.id }}/update" method="post" class="space-y-4">
+          <!-- pass through all hidden fields so they aren't cleared -->
+          <input type="hidden" name="h1_verdict"    value="{{ lead.h1_verdict or '' }}">
+          <input type="hidden" name="h2_verdict"    value="{{ lead.h2_verdict or '' }}">
+          <input type="hidden" name="h3_verdict"    value="{{ lead.h3_verdict or '' }}">
+          <input type="hidden" name="h4_verdict"    value="{{ lead.h4_verdict or '' }}">
+          <input type="hidden" name="h5_verdict"    value="{{ lead.h5_verdict or '' }}">
+          <input type="hidden" name="h6_verdict"    value="{{ lead.h6_verdict or '' }}">
+          <input type="hidden" name="pain_severity" value="{{ lead.pain_severity or '' }}">
+          <input type="hidden" name="status"        value="{{ lead.status }}">
+
+          <div>
+            <label class="block text-xs text-gray-400 mb-2">
+              Closeness to interviewee
+              <span class="text-gray-600 ml-1">— warm relationships bias answers toward yes</span>
+            </label>
+            <div class="flex gap-2">
+              {% for val, lbl, cls in [
+                (1, "1 — Cold / stranger",          "border-gray-700 text-gray-400"),
+                (2, "2 — Warm referral / acquaintance", "border-amber-700 text-amber-300"),
+                (3, "3 — Colleague / close friend", "border-orange-700 text-orange-300"),
+              ] %}
+              <button type="submit" name="interviewer_closeness" value="{{ val }}"
+                class="flex-1 py-2 px-1 text-xs rounded border transition-all
+                  {% if lead.interviewer_closeness == val %}bg-orange-950/60 {{ cls }} font-semibold{% else %}bg-gray-900 border-gray-700 text-gray-500 hover:border-gray-600{% endif %}">
+                {{ lbl }}
+              </button>
+              {% endfor %}
+            </div>
+            <p class="text-xs text-gray-600 mt-1">Discount: 0% → 8% → 18%</p>
+          </div>
+
+          <div>
+            <label class="block text-xs text-gray-400 mb-2">
+              Your enthusiasm going into the call
+              <span class="text-gray-600 ml-1">— excitement causes over-interpretation of vague signals</span>
+            </label>
+            <div class="flex gap-2">
+              {% for val, lbl, cls in [
+                (1, "1 — Skeptical",         "border-gray-700 text-gray-400"),
+                (2, "2 — Neutral",            "border-blue-700 text-blue-300"),
+                (3, "3 — Bullish / excited",  "border-red-700 text-red-300"),
+              ] %}
+              <button type="submit" name="interviewer_enthusiasm" value="{{ val }}"
+                class="flex-1 py-2 px-1 text-xs rounded border transition-all
+                  {% if lead.interviewer_enthusiasm == val %}bg-red-950/40 {{ cls }} font-semibold{% else %}bg-gray-900 border-gray-700 text-gray-500 hover:border-gray-600{% endif %}">
+                {{ lbl }}
+              </button>
+              {% endfor %}
+            </div>
+            <p class="text-xs text-gray-600 mt-1">Discount: 0% → 5% → 12%</p>
+          </div>
+        </form>
+
+        {% if lead.interviewer_closeness or lead.interviewer_enthusiasm %}
+        {% set c = lead.interviewer_closeness or 1 %}
+        {% set e = lead.interviewer_enthusiasm or 1 %}
+        {% set total_pct = ((c - 1) * 8 + (e - 1) * (7 if e == 2 else 12)) %}
+        {% if total_pct > 0 %}
+        <div class="mt-3 p-3 bg-orange-950/40 border border-orange-900/50 rounded-lg">
+          <p class="text-xs text-orange-300">
+            ⚠ Total bias discount: ~{{ total_pct }}%
+            {% if total_pct >= 20 %} — significant. Treat "confirmed" verdicts as "partial" until a second cold interviewee echoes the same signal.{% elif total_pct >= 10 %} — moderate. Verified by one other cold interviewee recommended before updating hypothesis status.{% else %} — minor adjustment.{% endif %}
+          </p>
+        </div>
+        {% endif %}
+        {% endif %}
+      </div>
+
+      <!-- Recording Analysis -->
+      <div class="bg-indigo-950/30 border border-indigo-900/40 rounded-xl p-5"
+           x-data="recordingAnalysis({{ lead.id }})">
+        <div class="flex items-center gap-2 mb-1">
+          <svg class="w-4 h-4 text-indigo-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/>
+          </svg>
+          <h2 class="text-sm font-semibold text-indigo-300">Recording Analysis</h2>
+        </div>
+        <p class="text-xs text-gray-500 mb-4">
+          Upload a call recording (.m4a .mp3 .wav .flac). Whisper transcribes locally,
+          VADER + pitch analysis auto-suggests an enthusiasm score.
+        </p>
+
+        <!-- Idle state -->
+        <div x-show="!running && !result && !error">
+          <input type="file" x-ref="fileInput"
+            accept=".m4a,.mp3,.flac,.wav,.aac,.ogg,.avi,.mov"
+            class="block w-full text-xs text-gray-400 mb-3
+              file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0
+              file:text-xs file:font-medium file:bg-indigo-700 file:text-white hover:file:bg-indigo-600"/>
+          <button @click="upload()"
+            class="w-full px-3 py-2 bg-indigo-700 hover:bg-indigo-600 rounded-lg text-sm font-medium transition-colors">
+            Analyze Recording
+          </button>
+        </div>
+
+        <!-- Running state -->
+        <div x-show="running" x-cloak class="text-center py-4">
+          <div class="inline-block w-6 h-6 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin mb-2"></div>
+          <p class="text-xs text-indigo-300">Transcribing… this may take 1–5 minutes</p>
+        </div>
+
+        <!-- Result state -->
+        <div x-show="result" x-cloak class="space-y-3">
+          <div class="bg-gray-800/60 rounded-lg p-3">
+            <p class="text-xs text-gray-400 font-medium mb-1">Transcript preview</p>
+            <p class="text-xs text-gray-300 leading-relaxed" x-text="transcriptPreview"></p>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-center text-xs">
+            <div class="bg-gray-800/60 rounded-lg p-2">
+              <div class="font-bold text-gray-200" x-text="result?.duration_seconds?.toFixed(0) + 's'"></div>
+              <div class="text-gray-500">Duration</div>
+            </div>
+            <div class="bg-gray-800/60 rounded-lg p-2">
+              <div class="font-bold text-gray-200" x-text="result?.speaking_rate_wps?.toFixed(1) + ' wps'"></div>
+              <div class="text-gray-500">Speaking rate</div>
+            </div>
+            <div class="bg-gray-800/60 rounded-lg p-2">
+              <div class="font-bold text-gray-200" x-text="result?.vader_compound?.toFixed(2)"></div>
+              <div class="text-gray-500">Sentiment</div>
+            </div>
+          </div>
+          <div class="p-3 bg-indigo-900/30 border border-indigo-800/50 rounded-lg">
+            <p class="text-xs text-indigo-300 font-medium">
+              Suggested enthusiasm: <span class="font-bold" x-text="result?.suggested_enthusiasm"></span>/3
+            </p>
+            <p class="text-xs text-gray-400 mt-1" x-text="result?.analysis_notes"></p>
+          </div>
+          <p class="text-xs text-green-400">
+            Enthusiasm set to <span x-text="result?.suggested_enthusiasm"></span>. Scroll up to Bias Correction to review.
+          </p>
+          <button @click="reset()" class="text-xs text-gray-500 hover:text-gray-300">Analyze another recording</button>
+        </div>
+
+        <!-- Error state -->
+        <div x-show="error" x-cloak class="p-3 bg-red-950/40 border border-red-900/50 rounded-lg">
+          <p class="text-xs text-red-400" x-text="'Error: ' + error"></p>
+          <button @click="reset()" class="mt-1 text-xs text-gray-500 hover:text-gray-300">Try again</button>
+        </div>
+      </div>
+
+      <script>
+      function recordingAnalysis(leadId) {
+        return {
+          running: false, result: null, error: null, transcriptPreview: '',
+          async upload() {
+            const file = this.$refs.fileInput.files[0];
+            if (!file) return;
+            this.running = true; this.error = null; this.result = null;
+            const fd = new FormData();
+            fd.append('file', file);
+            const r = await fetch(`/api/leads/${leadId}/analyze-recording`, { method: 'POST', body: fd });
+            if (!r.ok) {
+              const d = await r.json().catch(() => ({}));
+              this.running = false; this.error = d.detail || 'Upload failed'; return;
+            }
+            this.poll();
+          },
+          async poll() {
+            const check = async () => {
+              const r = await fetch(`/api/leads/${leadId}/analyze-status`);
+              const d = await r.json();
+              if (!d.running) {
+                this.running = false;
+                if (d.error) { this.error = d.error; }
+                else if (d.result) {
+                  this.result = d.result;
+                  const t = d.result.transcript || '';
+                  this.transcriptPreview = t.slice(0, 300) + (t.length > 300 ? '…' : '');
+                  this.highlightEnthusiasm(d.result.suggested_enthusiasm);
+                }
+              } else { setTimeout(check, 3000); }
+            };
+            check();
+          },
+          highlightEnthusiasm(val) {
+            document.querySelectorAll('button[name="interviewer_enthusiasm"]').forEach(btn => {
+              if (parseInt(btn.value) === val) {
+                btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                btn.classList.add('ring-2', 'ring-indigo-400');
+                setTimeout(() => btn.classList.remove('ring-2', 'ring-indigo-400'), 4000);
+              }
+            });
+          },
+          reset() {
+            this.running = false; this.result = null; this.error = null; this.transcriptPreview = '';
+            this.$refs.fileInput.value = '';
+          }
+        }
+      }
+      </script>
+
+      <!-- Pipeline form -->
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+        <h2 class="text-sm font-semibold text-gray-200 mb-4">Pipeline</h2>
+        <form id="leadForm" action="/api/leads/{{ lead.id }}/update" method="post" class="space-y-4">
+
+          <!-- Hidden inputs for hypothesis verdicts (set by JS) -->
+          <input type="hidden" name="h1_verdict" id="input_h1_verdict" value="{{ lead.h1_verdict or '' }}">
+          <input type="hidden" name="h2_verdict" id="input_h2_verdict" value="{{ lead.h2_verdict or '' }}">
+          <input type="hidden" name="h3_verdict" id="input_h3_verdict" value="{{ lead.h3_verdict or '' }}">
+          <input type="hidden" name="h4_verdict" id="input_h4_verdict" value="{{ lead.h4_verdict or '' }}">
+          <input type="hidden" name="h5_verdict" id="input_h5_verdict" value="{{ lead.h5_verdict or '' }}">
+          <input type="hidden" name="h6_verdict" id="input_h6_verdict" value="{{ lead.h6_verdict or '' }}">
+          <input type="hidden" name="pain_severity" id="input_pain_severity" value="{{ lead.pain_severity or '' }}">
+
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Status</label>
+              <select name="status"
+                class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2">
+                {% for s in statuses %}
+                <option value="{{ s }}" {% if lead.status == s %}selected{% endif %}>
+                  {{ s | replace('_', ' ') | capitalize }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Interview #</label>
+              <input type="text" name="interview_num" value="{{ lead.interview_num or '' }}"
+                placeholder="e.g. 004"
+                class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2"/>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Vertical</label>
+              <select name="vertical"
+                class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2">
+                <option value="">— select —</option>
+                {% for v in ["Space", "Robotics", "Drones", "Defense", "Nuclear", "IoT", "Wearables", "HVAC/RF", "Other"] %}
+                <option value="{{ v }}" {% if lead.vertical == v %}selected{% endif %}>{{ v }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Respondent type</label>
+              <select name="respondent_type"
+                class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2">
+                <option value="">— select —</option>
+                <option value="hw"   {% if lead.respondent_type == 'hw'   %}selected{% endif %}>Hardware / Embedded</option>
+                <option value="sw"   {% if lead.respondent_type == 'sw'   %}selected{% endif %}>Robotics / Physical AI</option>
+                <option value="lead" {% if lead.respondent_type == 'lead' %}selected{% endif %}>Manager / CTO</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Contacted date</label>
+              <input type="date" name="contacted_date" value="{{ lead.contacted_date or '' }}"
+                class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2"/>
+            </div>
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Call date</label>
+              <input type="date" name="call_date" value="{{ lead.call_date or '' }}"
+                class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2"/>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Contact name</label>
+              <input type="text" name="contact_name" value="{{ lead.contact_name or '' }}"
+                class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2"/>
+            </div>
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Contact email</label>
+              <input type="email" name="contact_email" value="{{ lead.contact_email or '' }}"
+                class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2"/>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Follow-up date</label>
+            <input type="date" name="follow_up_date" value="{{ lead.follow_up_date or '' }}"
+              class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2"/>
+          </div>
+
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Pain hypothesis</label>
+            <input type="text" name="pain_hypothesis" value="{{ lead.pain_hypothesis or '' }}"
+              placeholder="e.g. Board respins from undocumented SW timing constraints"
+              class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2"/>
+          </div>
+
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Best verbatim quote</label>
+            <textarea name="best_quote" rows="2"
+              class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 resize-none font-mono"
+              placeholder='"We had a board respin three weeks before tape-out because nobody documented the timing constraint…"'
+              >{{ lead.best_quote or '' }}</textarea>
+          </div>
+
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Call notes</label>
+            <textarea name="call_notes" rows="4"
+              class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 resize-none"
+              placeholder="Key takeaways, signals heard, next steps…">{{ lead.call_notes or '' }}</textarea>
+          </div>
+
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Notes</label>
+            <textarea name="notes" rows="2"
+              class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 resize-none"
+              >{{ lead.notes or '' }}</textarea>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <button type="submit"
+              class="px-5 py-2 bg-violet-600 hover:bg-violet-500 rounded-lg text-sm font-medium transition-colors">
+              Save
+            </button>
+            <button type="button"
+              onclick="if(confirm('Delete this lead?')) fetch('/api/leads/{{ lead.id }}', {method:'DELETE'}).then(()=>window.location='/')"
+              class="px-4 py-2 text-sm text-red-400 hover:text-red-300 border border-red-900/40 rounded-lg">
+              Delete
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function setVerdict(btn) {
+    const field = btn.dataset.field;
+    const value = btn.dataset.value;
+    // Toggle off if already active
+    const hidden = document.getElementById('input_' + field);
+    const currentVal = hidden ? hidden.value : '';
+    const isActive = currentVal === value;
+
+    // Reset all buttons for this field
+    document.querySelectorAll(`[data-field="${field}"]`).forEach(b => {
+      b.className = b.className.replace(/bg-\w+-900\/60|bg-\w+-900\/40|border-\w+-700|text-\w+-300|bg-gray-700|border-gray-600|text-gray-400/g, '');
+      b.classList.add('bg-gray-900', 'border-gray-700', 'text-gray-500', 'hover:border-gray-500');
+    });
+
+    if (!isActive) {
+      const colors = { confirmed: 'bg-green-900/60 border-green-700 text-green-300', partial: 'bg-amber-900/60 border-amber-700 text-amber-300', not_heard: 'bg-gray-700 border-gray-600 text-gray-400' };
+      btn.classList.remove('bg-gray-900', 'border-gray-700', 'text-gray-500', 'hover:border-gray-500');
+      (colors[value] || '').split(' ').forEach(c => c && btn.classList.add(c));
+      if (hidden) hidden.value = value;
+    } else {
+      if (hidden) hidden.value = '';
+    }
+  }
+
+  function setSeverity(btn) {
+    const value = btn.dataset.value;
+    const hidden = document.getElementById('input_pain_severity');
+    const isActive = hidden && hidden.value === value;
+
+    document.querySelectorAll('[data-field="pain_severity"]').forEach(b => {
+      b.className = b.className.replace(/bg-\w+-900\/40|bg-red-900\/40|border-\w+-700|text-\w+-300/g, '');
+      b.classList.add('bg-gray-900', 'border-gray-700', 'text-gray-500', 'hover:border-gray-500');
+    });
+
+    if (!isActive) {
+      const colors = { '1': 'bg-blue-900/40 border-blue-700 text-blue-300', '2': 'bg-amber-900/40 border-amber-700 text-amber-300', '3': 'bg-red-900/40 border-red-700 text-red-300' };
+      btn.classList.remove('bg-gray-900', 'border-gray-700', 'text-gray-500', 'hover:border-gray-500');
+      (colors[value] || '').split(' ').forEach(c => c && btn.classList.add(c));
+      if (hidden) hidden.value = value;
+    } else {
+      if (hidden) hidden.value = '';
+    }
+  }
+</script>
+{% endblock %}

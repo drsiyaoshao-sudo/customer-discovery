@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Add Lead — Customer Discovery{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto px-6 py-10">
+
+  <div class="mb-8">
+    <h1 class="text-2xl font-bold text-white">Add Lead</h1>
+    <p class="text-gray-400 text-sm mt-1">Paste in a profile you found on LinkedIn or elsewhere.</p>
+  </div>
+
+  <form method="POST" action="/api/leads/add" class="space-y-5">
+
+    <div class="grid grid-cols-2 gap-4">
+      <div>
+        <label class="block text-xs font-medium text-gray-400 mb-1">Name <span class="text-red-400">*</span></label>
+        <input name="name" required placeholder="Jane Smith"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white
+                 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-violet-500"/>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-gray-400 mb-1">Company <span class="text-red-400">*</span></label>
+        <input name="company" required placeholder="Acme Robotics"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white
+                 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-violet-500"/>
+      </div>
+    </div>
+
+    <div>
+      <label class="block text-xs font-medium text-gray-400 mb-1">LinkedIn / Profile URL <span class="text-red-400">*</span></label>
+      <input name="url" required type="url" placeholder="https://linkedin.com/in/..."
+        class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white
+               placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-violet-500"/>
+    </div>
+
+    <div class="grid grid-cols-2 gap-4">
+      <div>
+        <label class="block text-xs font-medium text-gray-400 mb-1">Role / Title</label>
+        <input name="role" placeholder="VP Engineering"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white
+                 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-violet-500"/>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-gray-400 mb-1">Vertical</label>
+        <select name="vertical"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white
+                 focus:outline-none focus:ring-1 focus:ring-violet-500">
+          <option value="">— pick one —</option>
+          <option>IoT</option>
+          <option>Wearables</option>
+          <option>Robotics</option>
+          <option>Space / Aerospace</option>
+          <option>Drones / UAV</option>
+          <option>Defense</option>
+          <option>HVAC / RF</option>
+          <option>Medical Device</option>
+          <option>Industrial</option>
+          <option>Other Hardware</option>
+        </select>
+      </div>
+    </div>
+
+    <div>
+      <label class="block text-xs font-medium text-gray-400 mb-1">Location</label>
+      <input name="location" placeholder="Montreal, QC"
+        class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white
+               placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-violet-500"/>
+    </div>
+
+    <div>
+      <label class="block text-xs font-medium text-gray-400 mb-1">Profile Bio / About (paste from LinkedIn)</label>
+      <textarea name="description" rows="4"
+        placeholder="Paste the LinkedIn About section, headline, or any context that helps with ICP scoring…"
+        class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white
+               placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-violet-500 resize-none"></textarea>
+    </div>
+
+    <div>
+      <label class="block text-xs font-medium text-gray-400 mb-1">Notes (optional)</label>
+      <textarea name="notes" rows="2"
+        placeholder="How you found them, warm intro, mutual connection…"
+        class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white
+               placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-violet-500 resize-none"></textarea>
+    </div>
+
+    <div class="flex gap-3 pt-2">
+      <button type="submit"
+        class="px-6 py-2 bg-violet-600 hover:bg-violet-500 rounded-lg text-sm font-medium transition-colors">
+        Add &amp; Score
+      </button>
+      <a href="/"
+        class="px-6 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm font-medium transition-colors">
+        Cancel
+      </a>
+    </div>
+
+  </form>
+
+  <!-- Bulk CSV import -->
+  <div class="mt-12 border-t border-gray-800 pt-8" x-data="{ open: false, result: null }">
+    <button @click="open = !open"
+      class="flex items-center gap-2 text-sm text-gray-400 hover:text-gray-200 transition-colors">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+      </svg>
+      Bulk import via CSV
+    </button>
+
+    <div x-show="open" x-cloak class="mt-4 space-y-3">
+      <p class="text-xs text-gray-500">Required columns: <code class="text-gray-300">name, company, url</code> — optional: <code class="text-gray-300">role, location, vertical, description</code></p>
+      <textarea id="csv-text" rows="6" placeholder="name,company,url,role&#10;Jane Smith,Acme Robotics,https://linkedin.com/in/jane,VP Eng"
+        class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white
+               placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-violet-500 font-mono resize-none"></textarea>
+      <div class="flex items-center gap-3">
+        <button @click="
+          const csv = document.getElementById('csv-text').value;
+          const fd = new FormData(); fd.append('csv_text', csv);
+          fetch('/api/leads/import-csv', { method: 'POST', body: fd })
+            .then(r => r.json()).then(d => { result = d; })
+        " class="px-4 py-2 bg-violet-600 hover:bg-violet-500 rounded-lg text-sm font-medium transition-colors">
+          Import
+        </button>
+        <span x-show="result" x-text="result ? `Imported ${result.imported} of ${result.total_parsed}` : ''"
+          class="text-sm text-green-400"></span>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

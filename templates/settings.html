@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}ICP Settings — Customer Discovery{% endblock %}
+
+{% block content %}
+<div class="p-6 max-w-3xl mx-auto">
+
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-white">ICP Settings</h1>
+    <p class="text-gray-400 text-sm mt-1">Define your product and ideal customer — used by Claude to score every lead.</p>
+  </div>
+
+  {% if saved %}
+  <div class="mb-6 bg-green-900/30 border border-green-700/50 rounded-xl px-4 py-3 text-green-300 text-sm">
+    Settings saved. Future scoring runs will use the updated ICP.
+  </div>
+  {% endif %}
+
+  <form action="/api/settings" method="post" class="space-y-6">
+
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-4">
+      <h2 class="text-sm font-semibold text-gray-200">Identity</h2>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">Your name</label>
+        <input type="text" name="owner_name" value="{{ settings.owner_name }}"
+          class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2"/>
+      </div>
+    </div>
+
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-4">
+      <h2 class="text-sm font-semibold text-gray-200">Product</h2>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">Product description</label>
+        <p class="text-xs text-gray-600 mb-2">What you're building, who it's for, and what problem it solves. Claude uses this as context.</p>
+        <textarea name="product_description" rows="6"
+          class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 resize-none font-mono"
+          >{{ settings.product_description }}</textarea>
+      </div>
+    </div>
+
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-4">
+      <h2 class="text-sm font-semibold text-gray-200">Ideal Customer Profile (ICP)</h2>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">Target segments (one per line)</label>
+        <p class="text-xs text-gray-600 mb-2">Used as LinkedIn search queries. Be specific: "General Counsel at Series B AI startup"</p>
+        <textarea name="target_segments_raw" rows="6"
+          class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 resize-none"
+          placeholder="General Counsel at Series B deep-tech startup&#10;VP Legal at AI company 50-500 employees&#10;Head of IP at hardware startup"
+          >{{ segments_raw }}</textarea>
+      </div>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">ICP definition (detailed)</label>
+        <p class="text-xs text-gray-600 mb-2">Company stage, size, industry, buyer persona, pain signals, anti-ICP. Claude reads this to calibrate scores.</p>
+        <textarea name="icp_definition" rows="10"
+          class="w-full bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 resize-none font-mono"
+          >{{ settings.icp_definition }}</textarea>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-between">
+      <button type="submit"
+        class="px-6 py-2 bg-violet-600 hover:bg-violet-500 rounded-lg text-sm font-medium transition-colors">
+        Save Settings
+      </button>
+      <p class="text-xs text-gray-600">Last updated: {{ settings.updated_at.strftime('%Y-%m-%d %H:%M') if settings.updated_at else '—' }}</p>
+    </div>
+  </form>
+
+  <!-- Scoring tip -->
+  <div class="mt-8 bg-gray-900 border border-gray-800 rounded-xl p-5">
+    <h3 class="text-sm font-semibold text-gray-300 mb-2">Scoring rubric</h3>
+    <div class="grid grid-cols-5 gap-2 text-xs text-center">
+      <div class="bg-green-900/40 rounded-lg p-2">
+        <div class="font-bold text-green-300">80–100</div>
+        <div class="text-gray-400 mt-0.5">Excellent ICP</div>
+      </div>
+      <div class="bg-yellow-900/40 rounded-lg p-2">
+        <div class="font-bold text-yellow-300">60–79</div>
+        <div class="text-gray-400 mt-0.5">Good fit</div>
+      </div>
+      <div class="bg-orange-900/40 rounded-lg p-2">
+        <div class="font-bold text-orange-300">40–59</div>
+        <div class="text-gray-400 mt-0.5">Adjacent</div>
+      </div>
+      <div class="bg-red-900/40 rounded-lg p-2">
+        <div class="font-bold text-red-300">20–39</div>
+        <div class="text-gray-400 mt-0.5">Weak signal</div>
+      </div>
+      <div class="bg-gray-800 rounded-lg p-2">
+        <div class="font-bold text-gray-400">0–19</div>
+        <div class="text-gray-500 mt-0.5">Not relevant</div>
+      </div>
+    </div>
+    <p class="text-xs text-gray-600 mt-3">
+      Claude also generates 3 discovery questions per lead — tailored to validate the pain hypothesis for that specific person and company.
+    </p>
+  </div>
+</div>
+{% endblock %}
