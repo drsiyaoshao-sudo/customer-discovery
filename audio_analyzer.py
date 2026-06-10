@@ -22,6 +22,7 @@ def _transcribe(audio_path: str) -> tuple[str, float]:
 
 def _transcribe_funasr(audio_path: str) -> tuple[str, float]:
     """FunASR transcription using SenseVoiceSmall (170x realtime on GPU, 17x on CPU)."""
+    import re
     from funasr import AutoModel
     model = AutoModel(
         model="iic/SenseVoiceSmall",
@@ -32,13 +33,31 @@ def _transcribe_funasr(audio_path: str) -> tuple[str, float]:
     result = model.generate(input=audio_path, batch_size_s=300)
     if not result:
         raise ValueError("FunASR returned empty result")
-    segments = result[0].get("timestamp") or []
-    duration = segments[-1][1] / 1000.0 if segments else 0.0
-    text = result[0].get("text", "").strip()
-    # SenseVoice prefixes emotion/lang tags like <|en|><|NEUTRAL|>; strip them
-    import re
-    text = re.sub(r"<\|[^|]+\|>", "", text).strip()
-    return text, duration
+    # VAD splits audio into multiple segments; collect all text and find max end time
+    texts = []
+    last_end_ms = 0.0
+    for seg in result:
+        raw = seg.get("text", "")
+        clean = re.sub(r"<\|[^|]+\|>", "", raw).strip()
+        if clean:
+            texts.append(clean)
+        for ts in (seg.get("timestamp") or []):
+            if ts and len(ts) >= 2:
+                last_end_ms = max(last_end_ms, ts[1])
+    text = " ".join(texts)
+    # Fall back to ffprobe when FunASR doesn't emit timestamps (e.g. VAD+SenseVoice mode)
+    if last_end_ms == 0.0:
+        import subprocess
+        r = subprocess.run(
+            ["ffprobe", "-v", "quiet", "-show_entries", "format=duration",
+             "-of", "csv=p=0", audio_path],
+            capture_output=True, text=True,
+        )
+        try:
+            last_end_ms = float(r.stdout.strip()) * 1000
+        except ValueError:
+            pass
+    return text, last_end_ms / 1000.0
 
 
 def _transcribe_whisper(audio_path: str) -> tuple[str, float]:
