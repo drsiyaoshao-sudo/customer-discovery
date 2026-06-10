@@ -12,7 +12,37 @@ logger = logging.getLogger(__name__)
 
 
 def _transcribe(audio_path: str) -> tuple[str, float]:
-    """Returns (transcript_text, duration_seconds)."""
+    """Returns (transcript_text, duration_seconds). Tries FunASR first, falls back to Whisper."""
+    try:
+        return _transcribe_funasr(audio_path)
+    except Exception as e:
+        logger.warning(f"[audio] FunASR failed ({type(e).__name__}: {e}), falling back to Whisper")
+        return _transcribe_whisper(audio_path)
+
+
+def _transcribe_funasr(audio_path: str) -> tuple[str, float]:
+    """FunASR transcription using SenseVoiceSmall (170x realtime on GPU, 17x on CPU)."""
+    from funasr import AutoModel
+    model = AutoModel(
+        model="iic/SenseVoiceSmall",
+        vad_model="fsmn-vad",
+        disable_update=True,
+        device="cpu",
+    )
+    result = model.generate(input=audio_path, batch_size_s=300)
+    if not result:
+        raise ValueError("FunASR returned empty result")
+    segments = result[0].get("timestamp") or []
+    duration = segments[-1][1] / 1000.0 if segments else 0.0
+    text = result[0].get("text", "").strip()
+    # SenseVoice prefixes emotion/lang tags like <|en|><|NEUTRAL|>; strip them
+    import re
+    text = re.sub(r"<\|[^|]+\|>", "", text).strip()
+    return text, duration
+
+
+def _transcribe_whisper(audio_path: str) -> tuple[str, float]:
+    """Whisper fallback transcription."""
     import whisper
     model = whisper.load_model("base")
     result = model.transcribe(audio_path)
