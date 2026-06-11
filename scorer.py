@@ -73,6 +73,17 @@ def _score_with_claude(lead: Lead, product: str, icp: str) -> dict | None:
         ]
         if lead.description:
             parts.append(f"\nCONTEXT:\n{lead.description[:5000]}")
+        if lead.notes:
+            parts.append(f"\nINTERVIEW NOTES:\n{lead.notes}")
+        verdicts = {
+            f"H{i}": getattr(lead, f"h{i}_verdict")
+            for i in range(1, 7)
+            if getattr(lead, f"h{i}_verdict")
+        }
+        if verdicts:
+            parts.append("\nCONFIRMED HYPOTHESES:\n" + "\n".join(
+                f"  {k}: {v}" for k, v in verdicts.items()
+            ))
 
         client = anthropic.Anthropic()
         response = client.messages.parse(
