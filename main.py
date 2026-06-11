@@ -572,6 +572,7 @@ async def analyze_recording_endpoint(
     tmp_path = tmp.name
     tmp.close()
 
+    original_filename = file.filename or "recording"
     _analysis_status[lead_id] = {"running": True, "result": None, "error": None}
 
     loop = asyncio.get_event_loop()
@@ -586,9 +587,11 @@ async def analyze_recording_endpoint(
             with _S(_engine) as s:
                 l = s.get(Lead, lead_id)
                 if l:
-                    l.interviewer_enthusiasm = result["suggested_enthusiasm"]
-                    if not l.call_notes:
-                        l.call_notes = result["transcript"]
+                    # Accumulate transcripts across batch uploads; take max enthusiasm
+                    separator = f"\n\n--- {original_filename} ---\n"
+                    l.call_notes = (l.call_notes + separator if l.call_notes else "") + result["transcript"]
+                    current = l.interviewer_enthusiasm or 0
+                    l.interviewer_enthusiasm = max(current, result["suggested_enthusiasm"])
                     s.add(l)
                     s.commit()
 

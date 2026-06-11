@@ -8,3 +8,6 @@ __pycache__/
 .DS_Store
 cron.log
 *.log
+
+# Private customer interview data (PII + proprietary)
+data/

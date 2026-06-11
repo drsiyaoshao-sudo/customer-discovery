@@ -337,102 +337,126 @@
           <h2 class="text-sm font-semibold text-indigo-300">Recording Analysis</h2>
         </div>
         <p class="text-xs text-gray-500 mb-4">
-          Upload a call recording (.m4a .mp3 .wav .flac). Whisper transcribes locally,
-          VADER + pitch analysis auto-suggests an enthusiasm score.
+          Upload one or more call recordings (.m4a .mp3 .wav .flac). Files are processed sequentially —
+          transcripts accumulate in call notes, enthusiasm is set to the highest signal across all recordings.
         </p>
 
-        <!-- Idle state -->
-        <div x-show="!running && !result && !error">
-          <input type="file" x-ref="fileInput"
+        <!-- Idle / pick files -->
+        <div x-show="queue.length === 0">
+          <input type="file" x-ref="fileInput" multiple
             accept=".m4a,.mp3,.flac,.wav,.aac,.ogg,.avi,.mov"
             class="block w-full text-xs text-gray-400 mb-3
               file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0
               file:text-xs file:font-medium file:bg-indigo-700 file:text-white hover:file:bg-indigo-600"/>
-          <button @click="upload()"
+          <button @click="startBatch()"
             class="w-full px-3 py-2 bg-indigo-700 hover:bg-indigo-600 rounded-lg text-sm font-medium transition-colors">
-            Analyze Recording
+            Analyze Recordings
           </button>
         </div>
 
-        <!-- Running state -->
-        <div x-show="running" x-cloak class="text-center py-4">
-          <div class="inline-block w-6 h-6 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin mb-2"></div>
-          <p class="text-xs text-indigo-300">Transcribing… this may take 1–5 minutes</p>
-        </div>
+        <!-- Queue in progress / done -->
+        <div x-show="queue.length > 0" x-cloak class="space-y-2">
+          <template x-for="(item, i) in queue" :key="i">
+            <div class="flex items-center gap-3 bg-gray-800/50 rounded-lg px-3 py-2">
+              <!-- status icon -->
+              <div class="flex-shrink-0 w-5 h-5 flex items-center justify-center">
+                <template x-if="item.status === 'pending'">
+                  <div class="w-2 h-2 rounded-full bg-gray-600"></div>
+                </template>
+                <template x-if="item.status === 'running'">
+                  <div class="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
+                </template>
+                <template x-if="item.status === 'done'">
+                  <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                  </svg>
+                </template>
+                <template x-if="item.status === 'error'">
+                  <svg class="w-4 h-4 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                  </svg>
+                </template>
+              </div>
+              <!-- filename + detail -->
+              <div class="flex-1 min-w-0">
+                <p class="text-xs text-gray-300 truncate" x-text="item.name"></p>
+                <p class="text-xs text-gray-500" x-show="item.status === 'running'">Transcribing…</p>
+                <p class="text-xs text-green-400" x-show="item.status === 'done'"
+                   x-text="item.result ? item.result.duration_seconds.toFixed(0) + 's · ' + item.result.speaking_rate_wps.toFixed(1) + ' wps · enthusiasm ' + item.result.suggested_enthusiasm + '/3' : ''"></p>
+                <p class="text-xs text-red-400" x-show="item.status === 'error'" x-text="item.error"></p>
+              </div>
+            </div>
+          </template>
 
-        <!-- Result state -->
-        <div x-show="result" x-cloak class="space-y-3">
-          <div class="bg-gray-800/60 rounded-lg p-3">
-            <p class="text-xs text-gray-400 font-medium mb-1">Transcript preview</p>
-            <p class="text-xs text-gray-300 leading-relaxed" x-text="transcriptPreview"></p>
-          </div>
-          <div class="grid grid-cols-3 gap-2 text-center text-xs">
-            <div class="bg-gray-800/60 rounded-lg p-2">
-              <div class="font-bold text-gray-200" x-text="result?.duration_seconds?.toFixed(0) + 's'"></div>
-              <div class="text-gray-500">Duration</div>
+          <!-- Batch summary shown when all done -->
+          <div x-show="allDone" x-cloak class="mt-3 space-y-2">
+            <div class="p-3 bg-indigo-900/30 border border-indigo-800/50 rounded-lg">
+              <p class="text-xs text-indigo-300 font-medium">
+                Batch complete — <span x-text="doneCount"></span> / <span x-text="queue.length"></span> succeeded.
+                Peak enthusiasm: <span class="font-bold" x-text="peakEnthusiasm"></span>/3
+              </p>
             </div>
-            <div class="bg-gray-800/60 rounded-lg p-2">
-              <div class="font-bold text-gray-200" x-text="result?.speaking_rate_wps?.toFixed(1) + ' wps'"></div>
-              <div class="text-gray-500">Speaking rate</div>
-            </div>
-            <div class="bg-gray-800/60 rounded-lg p-2">
-              <div class="font-bold text-gray-200" x-text="result?.vader_compound?.toFixed(2)"></div>
-              <div class="text-gray-500">Sentiment</div>
-            </div>
+            <p class="text-xs text-green-400">Transcripts appended to call notes. Scroll up to Bias Correction to review.</p>
+            <button @click="reset()" class="text-xs text-gray-500 hover:text-gray-300">Analyze more recordings</button>
           </div>
-          <div class="p-3 bg-indigo-900/30 border border-indigo-800/50 rounded-lg">
-            <p class="text-xs text-indigo-300 font-medium">
-              Suggested enthusiasm: <span class="font-bold" x-text="result?.suggested_enthusiasm"></span>/3
-            </p>
-            <p class="text-xs text-gray-400 mt-1" x-text="result?.analysis_notes"></p>
-          </div>
-          <p class="text-xs text-green-400">
-            Enthusiasm set to <span x-text="result?.suggested_enthusiasm"></span>. Scroll up to Bias Correction to review.
-          </p>
-          <button @click="reset()" class="text-xs text-gray-500 hover:text-gray-300">Analyze another recording</button>
-        </div>
-
-        <!-- Error state -->
-        <div x-show="error" x-cloak class="p-3 bg-red-950/40 border border-red-900/50 rounded-lg">
-          <p class="text-xs text-red-400" x-text="'Error: ' + error"></p>
-          <button @click="reset()" class="mt-1 text-xs text-gray-500 hover:text-gray-300">Try again</button>
         </div>
       </div>
 
       <script>
       function recordingAnalysis(leadId) {
         return {
-          running: false, result: null, error: null, transcriptPreview: '',
-          async upload() {
-            const file = this.$refs.fileInput.files[0];
-            if (!file) return;
-            this.running = true; this.error = null; this.result = null;
+          queue: [],        // [{name, status, result, error}]
+          get allDone() { return this.queue.length > 0 && this.queue.every(f => f.status === 'done' || f.status === 'error'); },
+          get doneCount() { return this.queue.filter(f => f.status === 'done').length; },
+          get peakEnthusiasm() { return Math.max(0, ...this.queue.filter(f => f.result).map(f => f.result.suggested_enthusiasm)); },
+
+          startBatch() {
+            const files = Array.from(this.$refs.fileInput.files);
+            if (!files.length) return;
+            this.queue = files.map(f => ({ name: f.name, file: f, status: 'pending', result: null, error: null }));
+            this.processNext(0);
+          },
+
+          async processNext(i) {
+            if (i >= this.queue.length) return;
+            const item = this.queue[i];
+            item.status = 'running';
             const fd = new FormData();
-            fd.append('file', file);
+            fd.append('file', item.file);
             const r = await fetch(`/api/leads/${leadId}/analyze-recording`, { method: 'POST', body: fd });
             if (!r.ok) {
               const d = await r.json().catch(() => ({}));
-              this.running = false; this.error = d.detail || 'Upload failed'; return;
+              item.status = 'error';
+              item.error = d.detail || 'Upload failed';
+              this.processNext(i + 1);
+              return;
             }
-            this.poll();
+            this.poll(i);
           },
-          async poll() {
+
+          async poll(i) {
             const check = async () => {
               const r = await fetch(`/api/leads/${leadId}/analyze-status`);
               const d = await r.json();
               if (!d.running) {
-                this.running = false;
-                if (d.error) { this.error = d.error; }
-                else if (d.result) {
-                  this.result = d.result;
-                  const t = d.result.transcript || '';
-                  this.transcriptPreview = t.slice(0, 300) + (t.length > 300 ? '…' : '');
-                  this.highlightEnthusiasm(d.result.suggested_enthusiasm);
+                if (d.error) {
+                  this.queue[i].status = 'error';
+                  this.queue[i].error = d.error;
+                } else if (d.result) {
+                  this.queue[i].status = 'done';
+                  this.queue[i].result = d.result;
+                  if (i === this.queue.length - 1) {
+                    this.highlightEnthusiasm(this.peakEnthusiasm);
+                  }
                 }
-              } else { setTimeout(check, 3000); }
+                this.processNext(i + 1);
+              } else {
+                setTimeout(check, 3000);
+              }
             };
             check();
           },
+
           highlightEnthusiasm(val) {
             document.querySelectorAll('button[name="interviewer_enthusiasm"]').forEach(btn => {
               if (parseInt(btn.value) === val) {
@@ -442,8 +466,9 @@
               }
             });
           },
+
           reset() {
-            this.running = false; this.result = null; this.error = null; this.transcriptPreview = '';
+            this.queue = [];
             this.$refs.fileInput.value = '';
           }
         }

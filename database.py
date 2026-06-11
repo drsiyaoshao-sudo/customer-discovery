@@ -7,6 +7,7 @@ from typing import Optional
 
 from sqlmodel import Field, Session, SQLModel, create_engine, select, text
 
+import json
 import os
 _db_file = os.getenv("CD_DB", "leads.db")
 DATABASE_URL = f"sqlite:///./{_db_file}"
@@ -194,8 +195,10 @@ def get_settings(session: Session) -> "UserSettings":
         session.add(settings)
         session.commit()
         session.refresh(settings)
-    # Backfill hypotheses_config if empty
-    if not settings.hypotheses_config or settings.hypotheses_config == "[]":
+    # Backfill hypotheses_config if empty or still contains placeholder titles
+    _hyps = json.loads(settings.hypotheses_config or "[]")
+    _stale = not _hyps or any(h.get("title", "").startswith("Pain ") for h in _hyps)
+    if _stale:
         settings.hypotheses_config = json.dumps(DEFAULT_HYPOTHESES)
         session.add(settings)
         session.commit()
