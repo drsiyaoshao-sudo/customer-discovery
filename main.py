@@ -21,7 +21,7 @@ from sqlmodel import Session, select
 
 from database import Company, Lead, LeadStatus, UserSettings, create_db, get_hypotheses, get_or_create_company, get_session, get_settings, upsert_lead
 from finders.manual import parse_csv
-from scorer import rescore_lead, score_lead_sync
+from scorer import rescore_lead
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -360,8 +360,6 @@ def add_lead(
         "found_at": datetime.utcnow(),
     }
     lead, created = upsert_lead(session, data)
-    if lead.icp_score is None:
-        lead = score_lead_sync(session, lead)
     if notes.strip():
         lead.notes = notes.strip()
         session.add(lead)
@@ -382,8 +380,6 @@ async def import_csv(
         lead, created = upsert_lead(session, data)
         if created:
             new_count += 1
-            if lead.icp_score is None:
-                score_lead_sync(session, lead)
     return JSONResponse({"imported": new_count, "total_parsed": len(leads)})
 
 

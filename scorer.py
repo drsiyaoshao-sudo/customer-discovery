@@ -76,7 +76,7 @@ def _score_with_claude(lead: Lead, product: str, icp: str) -> dict | None:
 
         client = anthropic.Anthropic()
         response = client.messages.parse(
-            model="claude-opus-4-6",
+            model="claude-sonnet-4-6",
             max_tokens=2048,
             system=_build_system_prompt(product, icp),
             messages=[{"role": "user", "content": "\n".join(parts)}],
@@ -145,9 +145,11 @@ def rescore_lead(session: Session, lead_id: int) -> Lead | None:
 
 
 def score_unscored_leads(session: Session) -> int:
-    """Score all leads missing icp_score, up to DAILY_CLAUDE_CAP."""
+    """Score call_done leads that haven't been scored yet, up to DAILY_CLAUDE_CAP."""
     from config import DAILY_CLAUDE_CAP
-    leads = session.exec(select(Lead).where(Lead.icp_score == None)).all()
+    leads = session.exec(
+        select(Lead).where(Lead.icp_score == None, Lead.status == "call_done")
+    ).all()
     count = 0
     for lead in leads[:DAILY_CLAUDE_CAP]:
         score_lead_sync(session, lead)
