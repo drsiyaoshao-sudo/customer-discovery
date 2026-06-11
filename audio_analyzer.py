@@ -30,7 +30,7 @@ def _transcribe_funasr(audio_path: str) -> tuple[str, float]:
         disable_update=True,
         device="cpu",
     )
-    result = model.generate(input=audio_path, batch_size_s=300)
+    result = model.generate(input=audio_path, batch_size_s=300, language="en")
     if not result:
         raise ValueError("FunASR returned empty result")
     # VAD splits audio into multiple segments; collect all text and find max end time
