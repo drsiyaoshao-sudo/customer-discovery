@@ -10,6 +10,25 @@ import tempfile
 
 logger = logging.getLogger(__name__)
 
+# Model is loaded once at first use and reused for all subsequent calls.
+# Re-instantiating AutoModel on every call spawns new multiprocessing workers
+# that conflict with the previous run's teardown and cause hangs.
+_funasr_model = None
+
+
+def _get_funasr_model():
+    global _funasr_model
+    if _funasr_model is None:
+        from funasr import AutoModel
+        _funasr_model = AutoModel(
+            model="iic/SenseVoiceSmall",
+            vad_model="fsmn-vad",
+            disable_update=True,
+            device="cpu",
+        )
+        logger.info("[audio] FunASR model loaded and cached")
+    return _funasr_model
+
 
 def _transcribe(audio_path: str) -> tuple[str, float]:
     """Returns (transcript_text, duration_seconds). Tries FunASR first, falls back to Whisper."""
@@ -23,13 +42,7 @@ def _transcribe(audio_path: str) -> tuple[str, float]:
 def _transcribe_funasr(audio_path: str) -> tuple[str, float]:
     """FunASR transcription using SenseVoiceSmall (170x realtime on GPU, 17x on CPU)."""
     import re
-    from funasr import AutoModel
-    model = AutoModel(
-        model="iic/SenseVoiceSmall",
-        vad_model="fsmn-vad",
-        disable_update=True,
-        device="cpu",
-    )
+    model = _get_funasr_model()
     result = model.generate(input=audio_path, batch_size_s=300, language="en")
     if not result:
         raise ValueError("FunASR returned empty result")
