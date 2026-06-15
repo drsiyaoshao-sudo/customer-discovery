@@ -85,6 +85,7 @@ def lead_to_dict(lead: Lead) -> dict:
         "contacted_date": lead.contacted_date.isoformat() if lead.contacted_date else None,
         "call_date": lead.call_date.isoformat() if lead.call_date else None,
         "call_notes": lead.call_notes,
+        "interview_synthesis": json.loads(lead.interview_synthesis) if lead.interview_synthesis else None,
         "follow_up_date": lead.follow_up_date.isoformat() if lead.follow_up_date else None,
         "contact_name": lead.contact_name,
         "contact_email": lead.contact_email,
@@ -569,9 +570,29 @@ async def analyze_recording_endpoint(
     tmp.close()
 
     original_filename = file.filename or "recording"
-    _analysis_status[lead_id] = {"running": True, "result": None, "error": None}
+    _analysis_status[lead_id] = {"running": True, "stage": "transcribing", "result": None, "error": None}
 
     loop = asyncio.get_event_loop()
+
+    def _run_synthesis(transcript: str, lead_name: str, lead_company: str, lead_role: str) -> dict | None:
+        from transcript_synthesizer import synthesize_transcript
+        from database import engine as _engine, get_settings, get_hypotheses
+        from sqlmodel import Session as _S
+        from icp_profile import get_product_description, get_icp_definition
+        with _S(_engine) as s:
+            settings = get_settings(s)
+            hypotheses = get_hypotheses(s)
+            product = get_product_description(settings)
+            icp = get_icp_definition(settings)
+        return synthesize_transcript(
+            transcript=transcript,
+            lead_name=lead_name,
+            lead_company=lead_company,
+            lead_role=lead_role or "",
+            product_desc=product,
+            icp_def=icp,
+            hypotheses=hypotheses,
+        )
 
     async def _run_and_update():
         try:
@@ -580,21 +601,50 @@ async def analyze_recording_endpoint(
 
             from database import engine as _engine
             from sqlmodel import Session as _S
+
+            # Save transcript immediately
             with _S(_engine) as s:
                 l = s.get(Lead, lead_id)
                 if l:
-                    # Accumulate transcripts across batch uploads; take max enthusiasm
                     separator = f"\n\n--- {original_filename} ---\n"
                     l.call_notes = (l.call_notes + separator if l.call_notes else "") + result["transcript"]
                     current = l.interviewer_enthusiasm or 0
                     l.interviewer_enthusiasm = max(current, result["suggested_enthusiasm"])
                     s.add(l)
                     s.commit()
+                    lead_name = l.name
+                    lead_company = l.company or ""
+                    lead_role = l.role or ""
 
-            _analysis_status[lead_id] = {"running": False, "result": result, "error": None}
+            # Step 2: synthesize signals from transcript
+            _analysis_status[lead_id]["stage"] = "synthesizing"
+            synthesis = await loop.run_in_executor(
+                None, _run_synthesis, result["transcript"], lead_name, lead_company, lead_role
+            )
+
+            if synthesis:
+                with _S(_engine) as s:
+                    l = s.get(Lead, lead_id)
+                    if l:
+                        import json as _json
+                        l.interview_synthesis = _json.dumps(synthesis)
+                        # Pre-fill verdicts only where not already set manually
+                        for i in range(1, 7):
+                            field = f"h{i}_verdict"
+                            if getattr(l, field) is None:
+                                setattr(l, field, synthesis.get(f"h{i}_verdict"))
+                        if l.pain_severity is None:
+                            l.pain_severity = synthesis.get("pain_severity")
+                        if not l.best_quote:
+                            l.best_quote = synthesis.get("best_quote")
+                        s.add(l)
+                        s.commit()
+
+            result["synthesis"] = synthesis
+            _analysis_status[lead_id] = {"running": False, "stage": "done", "result": result, "error": None}
         except Exception as e:
             logger.error(f"[audio] Analysis failed for lead {lead_id}: {e}")
-            _analysis_status[lead_id] = {"running": False, "result": None, "error": str(e)}
+            _analysis_status[lead_id] = {"running": False, "stage": "error", "result": None, "error": str(e)}
         finally:
             try:
                 os.unlink(tmp_path)

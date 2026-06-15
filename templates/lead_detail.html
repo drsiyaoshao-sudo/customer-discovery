@@ -247,6 +247,83 @@
         </div>
       </div>
 
+      <!-- Interview Synthesis -->
+      {% if lead.interview_synthesis %}
+      {% set syn = lead.interview_synthesis %}
+      <div class="bg-emerald-950/30 border border-emerald-900/40 rounded-xl p-5">
+        <div class="flex items-center gap-2 mb-3">
+          <svg class="w-4 h-4 text-emerald-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+          </svg>
+          <h2 class="text-sm font-semibold text-emerald-300">Interview Synthesis</h2>
+          <span class="ml-auto text-xs text-emerald-600">AI-generated · verdicts pre-filled above</span>
+        </div>
+
+        <!-- Synthesis summary -->
+        <p class="text-xs text-gray-300 leading-relaxed mb-4">{{ syn.synthesis }}</p>
+
+        {% if syn.best_quote %}
+        <blockquote class="border-l-2 border-emerald-700 pl-3 mb-4">
+          <p class="text-xs text-emerald-200 italic">"{{ syn.best_quote }}"</p>
+        </blockquote>
+        {% endif %}
+
+        <!-- H signals with quotes -->
+        <div class="space-y-1.5 mb-4">
+          {% set hyp_colors = ["text-green-400", "text-blue-400", "text-amber-400", "text-purple-400", "text-teal-400", "text-red-400"] %}
+          {% set verdict_styles = {"confirmed": "text-green-400", "partial": "text-amber-400", "not_heard": "text-gray-600"} %}
+          {% for hyp in hypotheses %}
+          {% set i = loop.index %}
+          {% set v = syn["h" ~ i ~ "_verdict"] %}
+          {% set q = syn["h" ~ i ~ "_quote"] %}
+          {% if v and v != "not_heard" %}
+          <div class="flex items-start gap-2 text-xs">
+            <span class="font-mono {{ hyp_colors[loop.index0] }} w-6 flex-shrink-0 pt-px">{{ hyp.code }}</span>
+            <div class="flex-1">
+              <span class="{{ verdict_styles[v] }} font-medium">{{ v }}</span>
+              <span class="text-gray-500 mx-1">—</span>
+              <span class="text-gray-400">{{ hyp.title }}</span>
+              {% if q %}<p class="text-gray-500 italic mt-0.5">"{{ q }}"</p>{% endif %}
+            </div>
+          </div>
+          {% endif %}
+          {% endfor %}
+        </div>
+
+        <!-- Signals row -->
+        <div class="grid grid-cols-3 gap-2 text-xs">
+          <div class="bg-gray-800/50 rounded-lg p-2">
+            <p class="text-gray-500 mb-1">Pain severity</p>
+            <p class="font-bold {% if syn.pain_severity >= 4 %}text-red-400{% elif syn.pain_severity >= 3 %}text-amber-400{% else %}text-gray-300{% endif %}">{{ syn.pain_severity }}/5</p>
+          </div>
+          {% if syn.tool_mentions %}
+          <div class="bg-gray-800/50 rounded-lg p-2 col-span-2">
+            <p class="text-gray-500 mb-1">Tools mentioned</p>
+            <p class="text-gray-300">{{ syn.tool_mentions | join(", ") }}</p>
+          </div>
+          {% endif %}
+        </div>
+
+        {% if syn.budget_signals %}
+        <div class="mt-2 bg-gray-800/50 rounded-lg p-2 text-xs">
+          <p class="text-gray-500 mb-1">Budget signals</p>
+          <ul class="space-y-0.5">
+            {% for b in syn.budget_signals %}<li class="text-amber-300">· {{ b }}</li>{% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+
+        {% if syn.anti_icp_signals %}
+        <div class="mt-2 bg-red-950/30 border border-red-900/30 rounded-lg p-2 text-xs">
+          <p class="text-red-400 mb-1">Anti-ICP signals</p>
+          <ul class="space-y-0.5">
+            {% for a in syn.anti_icp_signals %}<li class="text-red-300">· {{ a }}</li>{% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+
       <!-- Bias Correction -->
       <div class="bg-orange-950/30 border border-orange-900/40 rounded-xl p-5">
         <div class="flex items-center gap-2 mb-1">
@@ -380,7 +457,8 @@
               <!-- filename + detail -->
               <div class="flex-1 min-w-0">
                 <p class="text-xs text-gray-300 truncate" x-text="item.name"></p>
-                <p class="text-xs text-gray-500" x-show="item.status === 'running'">Transcribing…</p>
+                <p class="text-xs text-gray-500" x-show="item.status === 'running'"
+                   x-text="item.stage === 'synthesizing' ? 'Synthesizing signals…' : 'Transcribing…'"></p>
                 <p class="text-xs text-green-400" x-show="item.status === 'done'"
                    x-text="item.result ? item.result.duration_seconds.toFixed(0) + 's · ' + item.result.speaking_rate_wps.toFixed(1) + ' wps · enthusiasm ' + item.result.suggested_enthusiasm + '/3' : ''"></p>
                 <p class="text-xs text-red-400" x-show="item.status === 'error'" x-text="item.error"></p>
@@ -396,7 +474,7 @@
                 Peak enthusiasm: <span class="font-bold" x-text="peakEnthusiasm"></span>/3
               </p>
             </div>
-            <p class="text-xs text-green-400">Transcripts appended to call notes. Scroll up to Bias Correction to review.</p>
+            <p class="text-xs text-green-400">Transcripts appended to call notes. Hypothesis verdicts pre-filled — scroll up to review and adjust.</p>
             <button @click="reset()" class="text-xs text-gray-500 hover:text-gray-300">Analyze more recordings</button>
           </div>
         </div>
@@ -438,6 +516,8 @@
             const check = async () => {
               const r = await fetch(`/api/leads/${leadId}/analyze-status`);
               const d = await r.json();
+              // Update stage label while running
+              if (d.running && d.stage) this.queue[i].stage = d.stage;
               if (!d.running) {
                 if (d.error) {
                   this.queue[i].status = 'error';
@@ -447,6 +527,8 @@
                   this.queue[i].result = d.result;
                   if (i === this.queue.length - 1) {
                     this.highlightEnthusiasm(this.peakEnthusiasm);
+                    // Reload page to show synthesis card and pre-filled verdicts
+                    setTimeout(() => window.location.reload(), 1200);
                   }
                 }
                 this.processNext(i + 1);

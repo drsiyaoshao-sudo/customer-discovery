@@ -75,15 +75,38 @@ def _score_with_claude(lead: Lead, product: str, icp: str) -> dict | None:
             parts.append(f"\nCONTEXT:\n{lead.description[:5000]}")
         if lead.notes:
             parts.append(f"\nINTERVIEW NOTES:\n{lead.notes}")
-        verdicts = {
-            f"H{i}": getattr(lead, f"h{i}_verdict")
-            for i in range(1, 7)
-            if getattr(lead, f"h{i}_verdict")
-        }
-        if verdicts:
-            parts.append("\nCONFIRMED HYPOTHESES:\n" + "\n".join(
-                f"  {k}: {v}" for k, v in verdicts.items()
-            ))
+        # Prefer structured synthesis over raw verdicts when available
+        if lead.interview_synthesis:
+            import json as _j
+            syn = _j.loads(lead.interview_synthesis)
+            parts.append(f"\nINTERVIEW SYNTHESIS:\n{syn.get('synthesis', '')}")
+            if syn.get("best_quote"):
+                parts.append(f"Best quote: \"{syn['best_quote']}\"")
+            if syn.get("budget_signals"):
+                parts.append("Budget signals: " + "; ".join(syn["budget_signals"]))
+            if syn.get("tool_mentions"):
+                parts.append("Tools mentioned: " + ", ".join(syn["tool_mentions"]))
+            sig_lines = []
+            for i in range(1, 7):
+                v = syn.get(f"h{i}_verdict")
+                q = syn.get(f"h{i}_quote")
+                if v and v != "not_heard":
+                    line = f"  H{i}: {v}"
+                    if q:
+                        line += f' — "{q}"'
+                    sig_lines.append(line)
+            if sig_lines:
+                parts.append("Confirmed signals:\n" + "\n".join(sig_lines))
+        else:
+            verdicts = {
+                f"H{i}": getattr(lead, f"h{i}_verdict")
+                for i in range(1, 7)
+                if getattr(lead, f"h{i}_verdict")
+            }
+            if verdicts:
+                parts.append("\nHYPOTHESIS VERDICTS:\n" + "\n".join(
+                    f"  {k}: {v}" for k, v in verdicts.items()
+                ))
 
         client = anthropic.Anthropic()
         response = client.messages.parse(

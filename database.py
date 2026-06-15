@@ -88,6 +88,7 @@ class Lead(SQLModel, table=True):
     contacted_date: Optional[date] = None
     call_date: Optional[date] = None
     call_notes: Optional[str] = None
+    interview_synthesis: Optional[str] = None  # JSON from transcript_synthesizer
     follow_up_date: Optional[date] = None
     contact_name: Optional[str] = None
     contact_email: Optional[str] = None
@@ -134,6 +135,7 @@ def alter_db():
             "interviewer_closeness":  "INTEGER",
             "interviewer_enthusiasm": "INTEGER",
             "company_id":             "INTEGER",
+            "interview_synthesis":    "TEXT",
         }
         for col, col_type in new_lead_cols.items():
             if col not in lead_cols:
